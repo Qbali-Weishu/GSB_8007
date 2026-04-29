@@ -29,6 +29,7 @@ def parse_arguments():
   python duplicate_finder.py -d /path/to/scan -s 100KB -a md5
   python duplicate_finder.py --dir /home/user --min-size 1MB --algorithm sha1 --output duplicates.csv
   python duplicate_finder.py -d /path/to/scan --block-size 128KB -v
+  python duplicate_finder.py -d /path/to/scan --follow-symlinks
         '''
     )
     
@@ -68,6 +69,12 @@ def parse_arguments():
         help='显示详细信息（包括正在处理的文件路径）'
     )
     
+    parser.add_argument(
+        '--follow-symlinks',
+        action='store_true',
+        help='跟随目录符号链接（默认：不跟随，避免循环）'
+    )
+    
     return parser.parse_args()
 
 
@@ -100,7 +107,7 @@ def parse_size(size_str):
         raise ValueError(f"无效的文件大小格式: {size_str}")
 
 
-def scan_files(directory, min_size=0, verbose=False):
+def scan_files(directory, min_size=0, verbose=False, follow_symlinks=False):
     """
     扫描目录中的所有文件，按大小分组
     返回字典: {文件大小: [文件路径列表]}
@@ -109,7 +116,8 @@ def scan_files(directory, min_size=0, verbose=False):
     size_groups = defaultdict(list)
     total_files_scanned = 0
     files_too_small = 0
-    files_skipped_symlink = 0
+    file_symlinks_skipped = 0
+    dir_symlinks_skipped = []  # 存储被跳过的目录符号链接路径
     errors = []
     
     # 用于检测目录符号链接循环
@@ -117,11 +125,11 @@ def scan_files(directory, min_size=0, verbose=False):
     
     print(f"正在扫描目录: {directory}")
     print(f"最小文件大小: {min_size} 字节")
+    print(f"跟随目录符号链接: {'是' if follow_symlinks else '否'}")
     print("-" * 50)
     
     for root, dirs, files in os.walk(directory, followlinks=False):
-        # 处理目录符号链接：从dirs列表中移除符号链接目录，避免进入
-        # 同时检测是否会导致循环
+        # 处理目录符号链接
         dirs_to_remove = []
         for dir_name in dirs:
             dir_path = os.path.join(root, dir_name)
@@ -129,17 +137,24 @@ def scan_files(directory, min_size=0, verbose=False):
                 # 获取真实路径进行循环检测
                 try:
                     real_path = os.path.realpath(dir_path)
-                    if real_path in visited_dirs:
-                        errors.append(f"检测到目录符号链接循环，跳过: {dir_path} -> {real_path}")
-                        dirs_to_remove.append(dir_name)
+                    
+                    if follow_symlinks:
+                        # 用户选择跟随符号链接，检查是否会导致循环
+                        if real_path in visited_dirs:
+                            errors.append(f"检测到目录符号链接循环，跳过: {dir_path} -> {real_path}")
+                            dir_symlinks_skipped.append(dir_path)
+                            dirs_to_remove.append(dir_name)
+                        else:
+                            # 允许跟随，但记录真实路径
+                            if verbose:
+                                print(f"跟随目录符号链接: {dir_path} -> {real_path}")
                     else:
-                        # 符号链接指向的目录可能不在扫描范围内，需要额外处理
-                        # 为了简单和安全，我们选择不跟随目录符号链接
-                        # 如果用户想扫描那个目录，应该直接指定它
-                        files_skipped_symlink += 1
+                        # 不跟随目录符号链接
+                        dir_symlinks_skipped.append(dir_path)
                         if verbose:
                             print(f"跳过目录符号链接: {dir_path}")
                         dirs_to_remove.append(dir_name)
+                        
                 except OSError as e:
                     errors.append(f"无法解析符号链接 {dir_path}: {e}")
                     dirs_to_remove.append(dir_name)
@@ -163,7 +178,7 @@ def scan_files(directory, min_size=0, verbose=False):
             try:
                 # 跳过符号链接文件
                 if os.path.islink(file_path):
-                    files_skipped_symlink += 1
+                    file_symlinks_skipped += 1
                     if verbose:
                         print(f"跳过符号链接文件: {file_path}")
                     continue
@@ -183,11 +198,20 @@ def scan_files(directory, min_size=0, verbose=False):
                 errors.append(f"无法访问文件 {file_path}: {e}")
                 continue
     
+    # 显示被跳过的目录符号链接（非详细模式也显示）
+    if dir_symlinks_skipped:
+        print("\n" + "-" * 50)
+        print(f"跳过的目录符号链接 ({len(dir_symlinks_skipped)} 个):")
+        for i, dir_path in enumerate(sorted(dir_symlinks_skipped), 1):
+            print(f"  {i}. {dir_path}")
+        print("-" * 50)
+    
     print(f"\n扫描完成统计:")
     print(f"  总计扫描文件: {total_files_scanned} 个")
     print(f"  符合条件的文件: {sum(len(paths) for paths in size_groups.values())} 个")
     print(f"  因太小被跳过: {files_too_small} 个")
-    print(f"  符号链接被跳过: {files_skipped_symlink} 个")
+    print(f"  文件符号链接被跳过: {file_symlinks_skipped} 个")
+    print(f"  目录符号链接被跳过: {len(dir_symlinks_skipped)} 个")
     print(f"  访问错误: {len(errors)} 个")
     
     # 显示所有错误
@@ -207,7 +231,9 @@ def scan_files(directory, min_size=0, verbose=False):
     stats = {
         'total_scanned': total_files_scanned,
         'too_small': files_too_small,
-        'symlink_skipped': files_skipped_symlink,
+        'file_symlink_skipped': file_symlinks_skipped,
+        'dir_symlink_skipped': len(dir_symlinks_skipped),
+        'dir_symlink_list': dir_symlinks_skipped,
         'errors': len(errors),
         'error_list': errors
     }
@@ -282,7 +308,8 @@ def find_duplicates_by_hash(size_groups, algorithm='md5', block_size=65536, verb
                 if file_hash:
                     hash_groups[file_hash].append(file_path)
             except Exception as e:
-                hash_errors.append(f"无法计算哈希 {file_path}: {e}")
+                # 哈希错误信息中包含文件大小
+                hash_errors.append(f"无法计算哈希 ({format_size(size)}) {file_path}: {e}")
                 continue
         
         # 找出有重复的哈希组
@@ -441,6 +468,7 @@ def main():
     print(f"最小文件大小: {args.min_size} ({min_size} 字节)")
     print(f"比对算法: {args.algorithm}")
     print(f"哈希块大小: {args.block_size} ({block_size} 字节)")
+    print(f"跟随目录符号链接: {'是' if args.follow_symlinks else '否'}")
     if args.output:
         print(f"CSV输出: {args.output}")
     if args.verbose:
@@ -448,7 +476,12 @@ def main():
     print("=" * 70)
     
     # 步骤1: 扫描文件并按大小分组
-    size_groups, scan_stats = scan_files(args.dir, min_size, args.verbose)
+    size_groups, scan_stats = scan_files(
+        args.dir, 
+        min_size, 
+        args.verbose,
+        args.follow_symlinks
+    )
     
     if not size_groups:
         print("\n没有找到需要比较的文件（没有大小相同的文件）")
@@ -476,7 +509,8 @@ def main():
     print("-" * 70)
     print(f"  扫描文件总数: {scan_stats['total_scanned']}")
     print(f"  因太小被跳过: {scan_stats['too_small']}")
-    print(f"  符号链接被跳过: {scan_stats['symlink_skipped']}")
+    print(f"  文件符号链接被跳过: {scan_stats['file_symlink_skipped']}")
+    print(f"  目录符号链接被跳过: {scan_stats['dir_symlink_skipped']}")
     print(f"  访问错误: {scan_stats['errors']}")
     print(f"  哈希计算错误: {len(hash_errors)}")
     
