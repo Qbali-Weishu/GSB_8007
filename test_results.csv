@@ -1,0 +1,6 @@
+GroupID,FileSizeBytes,FileSizeReadable,Hash,FilePath
+1,116,116.00 B,a5785d789291778334fdb473dfa623c8243db8c3,/Volumes/Data/PROJECT/GSB/26_4_29/8007/test_dir/file_a1.txt
+1,116,116.00 B,a5785d789291778334fdb473dfa623c8243db8c3,/Volumes/Data/PROJECT/GSB/26_4_29/8007/test_dir/file_a2.txt
+1,116,116.00 B,a5785d789291778334fdb473dfa623c8243db8c3,/Volumes/Data/PROJECT/GSB/26_4_29/8007/test_dir/subdir1/file_a3.txt
+2,108,108.00 B,20d134f45456d278d7b69d16adef49b3772f4c4a,/Volumes/Data/PROJECT/GSB/26_4_29/8007/test_dir/file_c1.txt
+2,108,108.00 B,20d134f45456d278d7b69d16adef49b3772f4c4a,/Volumes/Data/PROJECT/GSB/26_4_29/8007/test_dir/subdir1/file_c2.txt
